@@ -7,23 +7,13 @@ const PINNED_REPOS = [];
 
 const MAX_PROJECTS = 12;
 
-const grid = document.getElementById("project-grid");
+const list = document.getElementById("project-list");
 const statusEl = document.getElementById("projects-status");
-
-const relativeDate = (iso) => {
-  const then = new Date(iso);
-  if (Number.isNaN(then.getTime())) return "";
-  const days = Math.round((then - Date.now()) / 86_400_000);
-  const rtf = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
-  if (Math.abs(days) < 30) return rtf.format(days, "day");
-  const months = Math.round(days / 30);
-  if (Math.abs(months) < 18) return rtf.format(months, "month");
-  return rtf.format(Math.round(days / 365), "year");
-};
+const countEl = document.getElementById("projects-count");
 
 const byUpdated = (a, b) => new Date(b.pushed_at) - new Date(a.pushed_at);
 
-function selectRepos(repos) {
+function orderRepos(repos) {
   const usable = repos.filter((repo) => !repo.fork).sort(byUpdated);
 
   const pinned = [];
@@ -34,58 +24,64 @@ function selectRepos(repos) {
     if (match && !pinned.includes(match)) pinned.push(match);
   }
 
-  const rest = usable.filter((repo) => !pinned.includes(repo));
-  return [...pinned, ...rest].slice(0, MAX_PROJECTS);
+  return [...pinned, ...usable.filter((repo) => !pinned.includes(repo))];
 }
 
-function buildCard(repo) {
+function buildRow(repo, index) {
   const item = document.createElement("li");
-  item.className = "card";
+  item.className = "project";
+  item.style.setProperty("--i", Math.min(index, 8));
 
-  const title = document.createElement("h3");
+  const row = document.createElement("div");
+  row.className = "project__row";
+
+  const mark = document.createElement("span");
+  mark.className = "project__mark";
+  mark.setAttribute("aria-hidden", "true");
+  mark.textContent = repo.name.trim().charAt(0).toUpperCase();
+
+  const body = document.createElement("div");
+  body.className = "project__body";
+
+  const title = document.createElement("div");
+  title.className = "project__title";
+
+  const name = document.createElement("h3");
+  name.className = "project__name";
   const link = document.createElement("a");
   link.href = repo.html_url;
   link.textContent = repo.name;
-  title.append(link);
+  name.append(link);
+
+  const stars = document.createElement("span");
+  stars.className = "project__stars";
+  stars.textContent = `★ ${repo.stargazers_count}`;
+  stars.setAttribute(
+    "aria-label",
+    `${repo.stargazers_count} ${repo.stargazers_count === 1 ? "star" : "stars"}`
+  );
+
+  title.append(name, stars);
 
   const desc = document.createElement("p");
-  desc.className = "card__desc";
+  desc.className = "project__desc";
   if (repo.description) {
     desc.textContent = repo.description;
+    desc.title = repo.description;
   } else {
-    desc.classList.add("card__desc--empty");
-    desc.textContent = "No description yet — browse the code on GitHub.";
+    desc.classList.add("project__desc--empty");
+    desc.textContent = "No description yet.";
   }
 
-  const meta = document.createElement("ul");
-  meta.className = "card__meta";
+  body.append(title, desc);
 
-  if (repo.language) {
-    const lang = document.createElement("li");
-    const dot = document.createElement("span");
-    dot.className = "lang-dot";
-    dot.setAttribute("aria-hidden", "true");
-    lang.append(dot, document.createTextNode(repo.language));
-    meta.append(lang);
-  }
+  const arrow = document.createElement("span");
+  arrow.className = "project__arrow";
+  arrow.setAttribute("aria-hidden", "true");
+  arrow.textContent = "→";
 
-  const stars = document.createElement("li");
-  stars.className = "star";
-  stars.textContent = `★ ${repo.stargazers_count}`;
-  stars.setAttribute("aria-label", `${repo.stargazers_count} stars`);
-  meta.append(stars);
-
-  const when = relativeDate(repo.pushed_at);
-  if (when) {
-    const updated = document.createElement("li");
-    const time = document.createElement("time");
-    time.dateTime = repo.pushed_at;
-    time.textContent = `Updated ${when}`;
-    updated.append(time);
-    meta.append(updated);
-  }
-
-  item.append(title, desc, meta);
+  row.append(mark, body, arrow);
+  item.append(row);
   return item;
 }
 
@@ -116,22 +112,27 @@ async function loadProjects() {
       throw Object.assign(new Error("Unexpected response from GitHub."), { shown: true });
     }
 
-    const shown = selectRepos(repos);
+    const ordered = orderRepos(repos);
+    const shown = ordered.slice(0, MAX_PROJECTS);
+
     if (shown.length === 0) {
-      showMessage("No public projects to show yet — the GitHub profile has the rest.");
+      showMessage("No public projects to show yet.");
       return;
     }
 
-    grid.replaceChildren(...shown.map(buildCard));
+    list.replaceChildren(...shown.map(buildRow));
+    countEl.textContent = `${shown.length} / ${ordered.length}`;
     showMessage("");
   } catch (error) {
     console.error(error);
     showMessage(
       error.shown
         ? error.message
-        : "Projects can't load right now — check your connection and try again.",
+        : "Projects can't load right now. Check your connection and try again.",
       true
     );
+  } finally {
+    list.setAttribute("aria-busy", "false");
   }
 }
 
